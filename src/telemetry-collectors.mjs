@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // CPU, NVIDIA and memory semantics adapted from LLooM; Mac sensors from Tessera.
 // See vendor/lloom/README.md and native/LICENSE-TESSERA for provenance/licenses.
+import { boundedProbe } from './bounded-probe.mjs';
+import { windowsGPU,windowsCounters } from './windows-gpu.mjs';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -41,17 +43,23 @@ export function gpuSummary(devices){
 }
 const reason=e=>e?.code==='ENOENT'?'not-installed':e?.code==='EACCES'||e?.code==='EPERM'?'permission-denied':e?.killed?'timeout':'probe-failed';
 const label=s=>String(s??'').trim().replace(/[\x00-\x1f\x7f]/g,'').slice(0,120);
-export function createCollectors({platform=process.platform,arch=process.arch,system=os,files=fs,run=runProbe,nativeHelper}={}){
+export function createCollectors({platform=process.platform,arch=process.arch,system=os,files=fs,run=runProbe,nativeHelper,windows=windowsGPU?windowsCounters:null,gpuTimeoutMs=2000}={}){
   let previousCpu=null;
   const read=async path=>{try{const s=await files.readFile(path,'utf8');return s.length<=65536?s.trim():null;}catch{return null;}};
   const list=async path=>{try{return (await files.readdir(path)).filter(n=>/^[a-zA-Z0-9_.:-]+$/.test(n)).sort().slice(0,128);}catch{return [];}};
   const number=async(path,scale=1,min=0,max=Number.MAX_SAFE_INTEGER)=>{const n=metric(await read(path),min*scale,max*scale);return n===null?null:n/scale;};
+  const liveGPU=boundedProbe(windows??(async()=>{
+    const {stdout}=await run('nvidia-smi',[`--query-gpu=${NVIDIA_FIELDS}`,'--format=csv,noheader,nounits']);
+    return parseNvidia(stdout);
+  }),gpuTimeoutMs);
+  const inventory=boundedProbe(windows??(()=>run('nvidia-smi',['--query-gpu=index,uuid,name,memory.total,compute_cap,driver_version,pci.bus_id','--format=csv,noheader,nounits'])),gpuTimeoutMs);
   async function nvidia(){
-    if(!['linux','win32'].includes(platform))return {devices:[],source:{id:'nvidia-smi',status:'not-applicable'}};
+    const id=windows?'windows-pdh':'nvidia-smi';
+    if(!['linux','win32'].includes(platform))return {devices:[],source:{id,status:'not-applicable'}};
     try{
-      const {stdout}=await run('nvidia-smi',[`--query-gpu=${NVIDIA_FIELDS}`,'--format=csv,noheader,nounits']);
-      const devices=parseNvidia(stdout);return {devices,source:{id:'nvidia-smi',status:devices.length?'available':'unavailable',...(devices.length?{}:{reason:'no-valid-devices'})}};
-    }catch(e){return {devices:[],source:{id:'nvidia-smi',status:'unavailable',reason:reason(e)}};}
+      const devices=await liveGPU();
+      return {devices,source:{id,status:devices.length?'available':'unavailable',...(devices.length?{}:{reason:'no-valid-devices'})}};
+    }catch(e){return {devices:[],source:{id,status:'unavailable',reason:reason(e)}};}
   }
   async function apple(){
     if(platform!=='darwin'||arch!=='arm64')return {devices:[],sensors:[],source:{id:'apple-iokit',status:'not-applicable'}};
@@ -120,9 +128,13 @@ export function createCollectors({platform=process.platform,arch=process.arch,sy
     const cpus=system.cpus();let devices=[],nvidiaStatus='not-applicable';
     if(['linux','win32'].includes(platform)){
       try{
-        const {stdout}=await run('nvidia-smi',['--query-gpu=index,uuid,name,memory.total,compute_cap,driver_version,pci.bus_id','--format=csv,noheader,nounits']);
-        devices=stdout.trim().split(/\r?\n/).filter(Boolean).slice(0,64).flatMap(line=>{const f=csv(line);if(f.length!==7||metric(f[0])===null)return [];
-          return [{id:`nvidia:${f[0]}`,uuid:label(f[1]),vendor:'nvidia',kind:'gpu',name:label(f[2]),memoryTotalMb:metric(f[3]),computeCapability:/^\d+\.\d+$/.test(f[4])?f[4]:null,driverVersion:label(f[5]),pciBusId:label(f[6]),backend:'cuda',memoryModel:/\bGB10\b/i.test(f[2])?'unified':'device'}];});
+        const result=await inventory();
+        if(windows)devices=result.map(({id,name,vendor,memoryTotalMb,backend})=>({id,name,vendor,memoryTotalMb,backend,kind:'gpu',memoryModel:'device'}));
+        else {
+          const {stdout}=result;
+          devices=stdout.trim().split(/\r?\n/).filter(Boolean).slice(0,64).flatMap(line=>{const f=csv(line);if(f.length!==7||metric(f[0])===null)return [];
+            return [{id:`nvidia:${f[0]}`,uuid:label(f[1]),vendor:'nvidia',kind:'gpu',name:label(f[2]),memoryTotalMb:metric(f[3]),computeCapability:/^\d+\.\d+$/.test(f[4])?f[4]:null,driverVersion:label(f[5]),pciBusId:label(f[6]),backend:'cuda',memoryModel:/\bGB10\b/i.test(f[2])?'unified':'device'}];});
+        }
         nvidiaStatus=devices.length?'available':'unavailable';
       }catch{nvidiaStatus='unavailable';}
     }
