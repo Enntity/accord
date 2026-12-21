@@ -17,3 +17,19 @@ export function boundedProbe(probe,ms){
     return flight;
   };
 }
+
+// Each caller has its own boundedProbe slot. Serialize NVIDIA queries on a
+// shared driver so a kernel wait cannot trap three separate nvidia-smi children.
+// Skip queued requests if the outer reader deadline has already elapsed.
+export function serialDriver(){
+  let tail=Promise.resolve();
+  return (probe,ms)=>{
+    const deadline=performance.now()+ms;
+    const run=tail.then(()=>{
+      if(performance.now()>=deadline)throw Object.assign(Error('driver busy'),{killed:true});
+      return probe();
+    });
+    tail=run.catch(()=>{});
+    return run;
+  };
+}

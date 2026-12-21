@@ -2,7 +2,7 @@
 // CPU, NVIDIA and memory semantics adapted from LLooM; Mac sensors from Tessera.
 // See vendor/lloom/README.md and native/LICENSE-TESSERA for provenance/licenses.
 import { boundedProbe } from './bounded-probe.mjs';
-import { windowsGPU,windowsCounters } from './windows-gpu.mjs';
+import { windowsGPU,windowsCounters,nvidiaQuery } from './windows-gpu.mjs';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -48,18 +48,41 @@ export function createCollectors({platform=process.platform,arch=process.arch,sy
   const read=async path=>{try{const s=await files.readFile(path,'utf8');return s.length<=65536?s.trim():null;}catch{return null;}};
   const list=async path=>{try{return (await files.readdir(path)).filter(n=>/^[a-zA-Z0-9_.:-]+$/.test(n)).sort().slice(0,128);}catch{return [];}};
   const number=async(path,scale=1,min=0,max=Number.MAX_SAFE_INTEGER)=>{const n=metric(await read(path),min*scale,max*scale);return n===null?null:n/scale;};
-  const liveGPU=boundedProbe(windows??(async()=>{
-    const {stdout}=await run('nvidia-smi',[`--query-gpu=${NVIDIA_FIELDS}`,'--format=csv,noheader,nounits']);
+  // A cold WSL GPU can take nearly a second to wake. Give NVIDIA its
+  // normal probe budget. Once stuck, its slot fails fast on subsequent polls.
+  const primaryMs=windows?Math.min(1500,Math.floor(gpuTimeoutMs*0.75)):gpuTimeoutMs;
+  const liveGPU=boundedProbe(async()=>{
+    const {stdout}=await nvidiaQuery(()=>run('nvidia-smi',[`--query-gpu=${NVIDIA_FIELDS}`,'--format=csv,noheader,nounits']),primaryMs);
     return parseNvidia(stdout);
-  }),gpuTimeoutMs);
-  const inventory=boundedProbe(windows??(()=>run('nvidia-smi',['--query-gpu=index,uuid,name,memory.total,compute_cap,driver_version,pci.bus_id','--format=csv,noheader,nounits'])),gpuTimeoutMs);
-  async function nvidia(){
-    const id=windows?'windows-pdh':'nvidia-smi';
+  },primaryMs);
+  const fallback=windows&&boundedProbe(windows,gpuTimeoutMs);
+  const inventory=boundedProbe(()=>nvidiaQuery(()=>run('nvidia-smi',['--query-gpu=index,uuid,name,memory.total,compute_cap,driver_version,pci.bus_id','--format=csv,noheader,nounits']),gpuTimeoutMs),gpuTimeoutMs);
+  async function readGPU(){
+    const id='nvidia-smi';
     if(!['linux','win32'].includes(platform))return {devices:[],source:{id,status:'not-applicable'}};
+    let devices=[],failure;
     try{
-      const devices=await liveGPU();
-      return {devices,source:{id,status:devices.length?'available':'unavailable',...(devices.length?{}:{reason:'no-valid-devices'})}};
-    }catch(e){return {devices:[],source:{id,status:'unavailable',reason:reason(e)}};}
+      devices=await liveGPU();
+      if(!devices.length)failure='no-valid-devices';
+      else if(fallback&&devices.some(d=>d.utilization===null||d.memoryUsedMb===null||!(d.memoryTotalMb>0)))failure='incomplete';
+      else return {devices,source:{id,status:'available'}};
+    }catch(e){failure=reason(e);}
+    if(fallback){
+      try{
+        const counters=await fallback();
+        if(counters.length&&counters.every(d=>Number.isFinite(d.utilization))){
+          return {devices:counters,source:{id:'windows-pdh',status:'partial',fallbackFor:id,reason:failure}};
+        }
+      }catch{/* Preserve partial NVIDIA data when both sources are degraded. */}
+    }
+    return {devices,source:{id,status:devices.length?'partial':'unavailable',reason:failure}};
+  }
+  // Both sources share one host budget even if the first timeout leaves
+  // insufficient time for cold counters. Late data cannot become fresh.
+  const readWithinBudget=boundedProbe(readGPU,gpuTimeoutMs);
+  async function nvidia(){
+    try{return await readWithinBudget();}
+    catch(e){return {devices:[],source:{id:'nvidia-smi',status:'unavailable',reason:reason(e)}};}
   }
   async function apple(){
     if(platform!=='darwin'||arch!=='arm64')return {devices:[],sensors:[],source:{id:'apple-iokit',status:'not-applicable'}};
@@ -128,13 +151,9 @@ export function createCollectors({platform=process.platform,arch=process.arch,sy
     const cpus=system.cpus();let devices=[],nvidiaStatus='not-applicable';
     if(['linux','win32'].includes(platform)){
       try{
-        const result=await inventory();
-        if(windows)devices=result.map(({id,name,vendor,memoryTotalMb,backend})=>({id,name,vendor,memoryTotalMb,backend,kind:'gpu',memoryModel:'device'}));
-        else {
-          const {stdout}=result;
-          devices=stdout.trim().split(/\r?\n/).filter(Boolean).slice(0,64).flatMap(line=>{const f=csv(line);if(f.length!==7||metric(f[0])===null)return [];
-            return [{id:`nvidia:${f[0]}`,uuid:label(f[1]),vendor:'nvidia',kind:'gpu',name:label(f[2]),memoryTotalMb:metric(f[3]),computeCapability:/^\d+\.\d+$/.test(f[4])?f[4]:null,driverVersion:label(f[5]),pciBusId:label(f[6]),backend:'cuda',memoryModel:/\bGB10\b/i.test(f[2])?'unified':'device'}];});
-        }
+        const {stdout}=await inventory();
+        devices=stdout.trim().split(/\r?\n/).filter(Boolean).slice(0,64).flatMap(line=>{const f=csv(line);if(f.length!==7||metric(f[0])===null)return [];
+          return [{id:`nvidia:${f[0]}`,uuid:label(f[1]),vendor:'nvidia',kind:'gpu',name:label(f[2]),memoryTotalMb:metric(f[3]),computeCapability:/^\d+\.\d+$/.test(f[4])?f[4]:null,driverVersion:label(f[5]),pciBusId:label(f[6]),backend:'cuda',memoryModel:/\bGB10\b/i.test(f[2])?'unified':'device'}];});
         nvidiaStatus=devices.length?'available':'unavailable';
       }catch{nvidiaStatus='unavailable';}
     }

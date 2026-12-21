@@ -2,7 +2,7 @@
 // Host workload observation: GPU processes, running containers and trusted
 // provider reports, surfaced on resources as observations — never ownership.
 // Linux only; elsewhere the collectors report unavailable instead of failing.
-import { windowsGPU } from './windows-gpu.mjs';
+import { nvidiaQuery } from './windows-gpu.mjs';
 import { boundedProbe } from './bounded-probe.mjs';
 import fs from 'node:fs/promises';
 import { posix } from 'node:path';
@@ -51,7 +51,7 @@ export function containerOf(cgroup){
 // migration is needed. Senders re-report every minute; a restart just means a
 // few seconds without observations.
 const STATES=['running','starting','stopping','stopped','suspended','failed','unknown'];
-export function createWorkloads({platform=process.platform,run=probe,files=fs,now=Date.now,cacheMs=10000,windows=windowsGPU,processTimeoutMs=1100}={}){
+export function createWorkloads({platform=process.platform,run=probe,files=fs,now=Date.now,cacheMs=10000,processTimeoutMs=1100}={}){
   const reports=new Map();
   function report(actor,args={}){
     requireThat(actor?.role==='admin','FORBIDDEN','Operator required',403);
@@ -79,14 +79,12 @@ export function createWorkloads({platform=process.platform,run=probe,files=fs,no
     for(const r of reports.values()){if(r.expiresAt>at)live.push(r);else reports.delete(r.source);}
     return live;
   }
-  const processes=boundedProbe(()=>run('nvidia-smi',['--query-compute-apps=pid,process_name,used_memory,gpu_uuid','--format=csv,noheader,nounits'],processTimeoutMs),processTimeoutMs);
+  const processes=boundedProbe(()=>nvidiaQuery(()=>run('nvidia-smi',['--query-compute-apps=pid,process_name,used_memory,gpu_uuid','--format=csv,noheader,nounits'],processTimeoutMs),processTimeoutMs),processTimeoutMs);
   async function collect(){
     if(platform!=='linux')return {sampledAt:now(),gpu:'unavailable',docker:'unavailable',reason:'platform',containers:[],processes:[]};
     const sample={sampledAt:now(),containers:[],processes:[]};
     let procs=[],containers=[];
-    // Windows process IDs cannot be attributed to Linux containers.
-    if(windows)sample.gpu='unavailable';
-    else try{
+    try{
       const {stdout}=await processes();
       procs=parseComputeApps(stdout);sample.gpu='available';
     }catch{sample.gpu='unavailable';}

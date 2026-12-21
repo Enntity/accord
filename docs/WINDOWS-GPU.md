@@ -6,18 +6,21 @@ PowerShell under /mnt/c/Windows/System32 and a working WSL_INTEROP socket
 (default /run/WSL/1_interop). The opt-in launches Windows PowerShell as the
 signed-in Windows user. Only enable this across a trusted WSL/Windows boundary.
 
-Accord reads NVIDIA adapter IDs and dedicated capacity from the DirectX registry.
+Accord always tries nvidia-smi first. With this setting it serializes the
+three NVIDIA queries. Only a failed, incomplete or late live reading triggers
+the Windows fallback. Healthy NVIDIA readings resume automatically.
+
+The fallback reads NVIDIA adapter IDs and dedicated capacity from the DirectX registry.
 It matches the current physical adapter 0 by LUID, reads dedicated usage in bytes
 and reports MiB. Utilization is the busiest GPU engine, summed across processes
 over a short sampling interval. Desktop rendering can contribute. This does not
 measure CUDA occupancy, throughput, or model health. It excludes shared memory.
 
-This backend avoids nvidia-smi for host readings, inventory, and process
-attribution. CUDA metadata, GPU power, temperature, and Linux GPU process
-attribution are unavailable. Docker and provider reports remain independent.
-Missing counters return unavailable without falling back to the driver.
-Inspect `accord telemetry` for host.gpu.backend = windows-pdh, host.collectors,
-stale and ageMs. Remove the setting and restart to return to the default probes.
+Inspect `accord telemetry` for host.gpu.backend and host.collectors. A
+windows-pdh sample reports partial status and a reason. It lacks temperature
+and power. Inventory and process attribution still use NVIDIA, with their own
+deadlines. Docker and provider reports remain independent. Remove the setting
+and restart to disable Windows counters.
 
 On either backend, a stuck GPU child holds its probe slot until exit. Readers
 stop waiting at the deadline and discard late samples. A later poll can retry

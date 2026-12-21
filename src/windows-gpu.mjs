@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MIT
-// Opt in only. No Linux DXG or Windows NVML queries, including on failure.
+// Opt-in fallback for incomplete or stalled NVIDIA samples.
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import { serialDriver } from './bounded-probe.mjs';
 import os from 'node:os';
 export const windowsGPU=process.env.ACCORD_WINDOWS_GPU==='1' &&
   (process.platform==='win32'||(process.platform==='linux'&&/microsoft.*WSL/i.test(os.release())));
+
+const driver=serialDriver();
+export const nvidiaQuery=(probe,ms)=>windowsGPU?driver(probe,ms):probe();
 
 // English Windows performance counter names. Match the adapter by its LUID,
 // sum process contributions per physical engine, then take the busiest engine.
