@@ -7,8 +7,10 @@ PowerShell under /mnt/c/Windows/System32 and a working WSL_INTEROP socket
 signed-in Windows user. Only enable this across a trusted WSL/Windows boundary.
 
 Accord always tries nvidia-smi first. With this setting it serializes the
-three NVIDIA queries. Only a failed, incomplete or late live reading triggers
-the Windows fallback. Healthy NVIDIA readings resume automatically.
+three NVIDIA queries. Windows counters start on failure or if a query takes
+over 950 ms (100 ms for 30 seconds after a miss). Only failed, incomplete or
+timed-out NVIDIA readings are replaced. Healthy NVIDIA readings always win.
+If both sources exceed the host budget the sample has no GPU data.
 
 The fallback reads NVIDIA adapter IDs and dedicated capacity from the DirectX registry.
 It matches the current physical adapter 0 by LUID, reads dedicated usage in bytes

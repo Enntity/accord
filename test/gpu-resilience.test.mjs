@@ -97,7 +97,7 @@ test('shared driver does not launch overdue probes after an earlier hang',async(
 });
 test('slow primary wins without calling fallback and a double timeout stays bounded',async()=>{
   let calls=0;
-  const c=createCollectors({...fixture,gpuTimeoutMs:600,windows:async()=>{calls++;return [];},run:async()=>{
+  const c=createCollectors({...fixture,gpuTimeoutMs:800,windows:async()=>{calls++;return [];},run:async()=>{
     await new Promise(resolve=>setTimeout(resolve,280));
     return {stdout:'0,GPU,0,20,100,41,7,P0,2200,9000'};
   }});
@@ -108,4 +108,16 @@ test('slow primary wins without calling fallback and a double timeout stays boun
   const service=createTelemetry({collectors:slow,timeoutMs:150});
   const sample=await service.telemetry();
   assert.equal(sample.stale,false);assert.equal(sample.host.gpu,null);
+});
+test('standby counters overlap a slow driver but only replace a failed reading',async()=>{
+  let calls=0;
+  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const windows=async()=>{calls++;await delay(140);return parseCounters(JSON.stringify(row));};
+  const c=createCollectors({...fixture,gpuTimeoutMs:400,windows,run:()=>new Promise(()=>{})});
+  assert.equal((await c.snapshot()).gpu.backend,'windows-pdh');
+  assert.equal(calls,1);
+  const slow=createCollectors({...fixture,gpuTimeoutMs:400,windows:async()=>parseCounters(JSON.stringify(row)),run:async()=>{
+    await delay(250);return {stdout:'0,GPU,5,20,100,41,7,P0,2200,9000'};
+  }});
+  assert.equal((await slow.snapshot()).gpu.backend,'nvidia-smi');
 });

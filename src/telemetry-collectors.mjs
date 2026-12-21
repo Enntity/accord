@@ -57,19 +57,29 @@ export function createCollectors({platform=process.platform,arch=process.arch,sy
   },primaryMs);
   const fallback=windows&&boundedProbe(windows,gpuTimeoutMs);
   const inventory=boundedProbe(()=>nvidiaQuery(()=>run('nvidia-smi',['--query-gpu=index,uuid,name,memory.total,compute_cap,driver_version,pci.bus_id','--format=csv,noheader,nounits']),gpuTimeoutMs),gpuTimeoutMs);
+  let lastMiss=-Infinity;
   async function readGPU(){
     const id='nvidia-smi';
     if(!['linux','win32'].includes(platform))return {devices:[],source:{id,status:'not-applicable'}};
-    let devices=[],failure;
+    let devices=[],failure,backup,timer;
+    // PowerShell startup can exceed the time left after a full driver
+    // timeout. Start a standby read on a slow query, sooner after a miss.
+    // Never select standby data ahead of a healthy NVIDIA response.
+    if(fallback){
+      const delay=performance.now()-lastMiss<30000?100:950;
+      timer=setTimeout(()=>{backup=fallback().catch(()=>[]);},Math.min(delay,gpuTimeoutMs/2));
+    }
     try{
       devices=await liveGPU();
       if(!devices.length)failure='no-valid-devices';
       else if(fallback&&devices.some(d=>d.utilization===null||d.memoryUsedMb===null||!(d.memoryTotalMb>0)))failure='incomplete';
       else return {devices,source:{id,status:'available'}};
     }catch(e){failure=reason(e);}
+    finally{clearTimeout(timer);}
     if(fallback){
       try{
-        const counters=await fallback();
+        lastMiss=performance.now();
+        const counters=await (backup??fallback());
         if(counters.length&&counters.every(d=>Number.isFinite(d.utilization))){
           return {devices:counters,source:{id:'windows-pdh',status:'partial',fallbackFor:id,reason:failure}};
         }
