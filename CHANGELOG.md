@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.1 — 2026-12-27
+
+- Long transcripts no longer raise false check-ins. When the latest part of a
+  transcript held nothing readable, such as one very large tool result, the
+  observer reported the session's opening prompt as new activity and its start
+  time as its latest progress. The start of a transcript now only identifies a
+  known session, and a session's progress time never moves backwards.
+- Unread check-ins are withdrawn once their incident is over, including any
+  already waiting from earlier releases. Other mail is untouched.
+
 ## 0.10.0 — 2026-11-23
 
 - Tile agent resolution: `bridge-inbox` for `tessera` observations now serves

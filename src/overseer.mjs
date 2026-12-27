@@ -384,4 +384,19 @@ export class Overseer {
       });
     }
   }
+  // A check-in asks about one episode. Once that is over, an unread one only
+  // repeats a stale claim, so it leaves the recipient's inbox.
+  withdraw() {
+    const incident = this.db.prepare(
+      "SELECT state,opened_at FROM overseer_incidents WHERE id=?",
+    );
+    const withdrawn = this.mail.withdraw(this.actor, ({ text, at }) => {
+      const asked = /^Accord check-in: .* Incident ([0-9a-f-]{36})\.$/s.exec(text);
+      if (!asked) return false;
+      const row = incident.get(asked[1]);
+      return row?.state !== "open" || at < row.opened_at;
+    });
+    if (withdrawn)
+      this.store.mutate(() => this.store.emit("overseer.withdrawn", { withdrawn }));
+  }
 }

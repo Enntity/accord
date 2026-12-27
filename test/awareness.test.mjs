@@ -493,3 +493,26 @@ test('a source timestamp slightly ahead is clamped; a day ahead is still refused
   assert.ok(ahead.progressAt<=now);
   assert.throws(()=>f.report(f.admin,{key:'far',source:'tessera',externalId:'tile-far',title:'From the future',sourceProgressAt:now+2*86400000}),{code:'INVALID_INPUT'});
 });
+test('an older source timestamp never moves progress backwards',t=>{
+  const f=fixture(t),tile={source:'tessera',externalId:'tile-steady'};
+  f.report(f.admin,{...tile,title:'Current',sourceProgressAt:f.now()});
+  const reached=f.now();f.advance(1000);
+  const later=f.report(f.admin,{...tile,title:'Renamed',sourceProgressAt:reached-500000});
+  assert.equal(later.title,'Renamed');assert.equal(later.progressAt,reached);
+});
+test('an unread check-in is withdrawn once its incident is over, and other mail is left alone',async t=>{
+  const f=fixture(t),texts=()=>f.c.inbox(f.a).messages.map(m=>m.text);
+  const checkIn=async()=>{f.advance(900001);f.o.quiet();f.advance(10000);f.o.quiet();f.o.dispatch();await f.c.flush();};
+  f.report(f.a);await checkIn();
+  f.c.send(f.b,{key:'peer',to:f.c.address(f.a),text:`Accord check-in: from a peer. Incident ${f.o.incidents().incidents[0].id}.`});
+  f.c.send(f.o.actor,{key:'notice',to:f.c.address(f.a),text:'Your window is running.',kind:'notification'});await f.c.flush();
+  f.o.withdraw();
+  assert.equal(texts().length,3);
+  // The incident resolves: only the overseer's own check-in goes.
+  f.report(f.a,{detail:'New progress'});f.o.quiet();f.o.withdraw();
+  assert.deepEqual(texts().map(x=>x.slice(0,24)).sort(),['Accord check-in: from a p','Your window is running.'].map(x=>x.slice(0,24)).sort());
+  // A later episode reopens the same incident; the check-in it sends stays, an earlier one goes.
+  await checkIn();f.o.withdraw();assert.equal(texts().length,3);
+  f.s.db.prepare("UPDATE overseer_incidents SET opened_at=?").run(Date.now()+60000);
+  f.o.withdraw();assert.equal(texts().length,2);
+});

@@ -200,6 +200,7 @@ export function coordinator({ db, claimSecret, driverUrl, driverToken, driverIns
       }));
     }
     overseer.dispatch();
+    overseer.withdraw();
   }catch{/* Keep ownership reconciliation independent of observation failures. */}finally{monitoring=false;}},10000);
   // A provider that no longer offers a resource says so; the resource leaves once idle.
   // The coordinator forgets it first, so no new claim can reach a driver being removed.
