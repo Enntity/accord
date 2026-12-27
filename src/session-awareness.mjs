@@ -375,7 +375,8 @@ export class SessionAwareness {
         integer(body.sourceProgressAt, "sourceProgressAt", 0, now + 86400000);
       }
       const revision = (old?.revision ?? 0) + (changed ? 1 : 0),
-        progress = changed ? (body.sourceProgressAt == null ? now : Math.min(body.sourceProgressAt, now)) : old.progress_at;
+        // Observers read bounded windows, so a late report may carry an older clock.
+        progress = changed ? Math.max(old?.progress_at ?? 0, Math.min(body.sourceProgressAt ?? now, now)) : old.progress_at;
       // A host-observed exit is positive end evidence. Bound actors retire
       // only when the reporter owns the observation: another adapter's exit
       // report must not retire sessions it does not own. This also runs for a

@@ -13,6 +13,17 @@ second authority or copy tokens between hosts. Keep the previous package availab
 binary rollback; database rollback is a separate recovery operation and can invalidate
 fencing history. See [recovery](RECOVERY.md).
 
+## Install 0.10.1
+
+```sh
+npm install -g https://github.com/Enntity/accord/releases/download/v0.10.1/enntity-accord-0.10.1.tgz
+accord install
+```
+
+No migration. Within seconds of the restart, unread check-ins whose incident is
+already over are marked read, so an inbox that had collected them shrinks. To roll
+back, reinstall 0.10.0 against the same database.
+
 ## Install 0.10.0
 
 ```sh

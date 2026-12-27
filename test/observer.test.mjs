@@ -186,3 +186,38 @@ test('contiguous transcript windows preserve a JSON record crossing the head bou
   assert.deepEqual(await new TranscriptObserver({awareness,roots:[{source:'codex',path:dir}]}).scan(),{imported:1,failed:0});
   const view=awareness.read(awareness.list().sessions[0].id);assert.equal(view.events.length,1);assert.equal(view.events[0].body,body);
 });
+
+test('a long transcript whose tail holds nothing readable keeps its latest activity and raises no check-in',async t=>{
+  const {mkdtempSync,writeFileSync,appendFileSync,rmSync}=await import('node:fs'),{tmpdir}=await import('node:os'),{join}=await import('node:path');
+  const {Store}=await import('../src/store.mjs'),{SessionAwareness}=await import('../src/session-awareness.mjs'),{TranscriptObserver}=await import('../src/observers.mjs');
+  const {Collaboration}=await import('../src/collaboration.mjs'),{Overseer}=await import('../src/overseer.mjs');
+  const began=Date.now()-5*86400000;let now=began;
+  const dir=mkdtempSync(join(tmpdir(),'accord-transcript-tail-')),db=join(dir,'store.sqlite'),store=new Store(db,{now:()=>now,leaderMs:30*86400000});store.takeLeadership();
+  store.provision('admin','fixture','admin');
+  const awareness=new SessionAwareness(store),mail=new Collaboration(store,db),overseer=new Overseer(store,awareness,mail);
+  t.after(()=>{mail.close();store.close();rmSync(dir,{recursive:true,force:true});});
+  const file=join(dir,'long.jsonl'),observer=new TranscriptObserver({awareness,roots:[{source:'claude',path:dir}],now:()=>now});
+  const row=(at,type,content,extra={})=>JSON.stringify({type,sessionId:'long',cwd:'/fixture',timestamp:new Date(at).toISOString(),message:{content,...extra}})+'\n';
+  const step=(at,n)=>row(at,'assistant',[{type:'tool_use',id:`t${n}`,name:'Bash'}]);
+  writeFileSync(file,row(began,'user','Opening prompt')+row(began,'user',[{type:'tool_result',content:'x'.repeat(70000)}]));
+  // Enough work to age the opening prompt out of retained activity.
+  for(let batch=0;batch<21;batch++){
+    now+=60000;let lines='';for(let n=0;n<30;n++)lines+=step(now,batch*30+n);
+    appendFileSync(file,lines);assert.equal((await observer.scan()).failed,0);
+  }
+  now=began+5*86400000-60000;appendFileSync(file,step(now,'last'));await observer.scan();
+  const id=awareness.list().sessions[0].id,before=awareness.public(awareness.row(id));
+  assert.equal(before.progressAt,now);
+  // One result larger than the tail window hides every readable event.
+  now+=7000;appendFileSync(file,row(now,'user',[{type:'tool_result',content:'y'.repeat(400000)}]));
+  assert.deepEqual(await observer.scan(),{imported:1,failed:0});
+  const after=awareness.public(awareness.row(id));
+  assert.equal(after.progressAt,before.progressAt);
+  assert.equal(after.heartbeatAt,now);
+  assert.equal(after.revision,before.revision);
+  assert.equal(after.summary,before.summary);
+  assert.equal(after.state,'working');
+  assert.equal(awareness.read(id).events.some(e=>e.body==='Opening prompt'),false);
+  overseer.quiet();now+=10000;overseer.quiet();overseer.dispatch();
+  assert.deepEqual(overseer.incidents().incidents,[]);
+});

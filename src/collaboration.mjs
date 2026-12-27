@@ -409,9 +409,19 @@ export class Collaboration {
     }
     requireThat(row,'NOT_OWNER','Delivery does not belong to this session',403);
     if(row.state==='acknowledged')return {read:true};
-    const delivery=this.messages.claimInbox(principal,{deliveryId:body.deliveryId})[0];
-    requireThat(delivery,'RETRY','Read confirmation is recovering; retry shortly');
-    this.messages.acknowledge(principal,delivery.id,{leaseToken:delivery.leaseToken});return {read:true};
+    requireThat(this.acknowledge(principal,body.deliveryId),'RETRY','Read confirmation is recovering; retry shortly');return {read:true};
+  }
+  acknowledge(principal,deliveryId) {
+    const delivery=this.messages.claimInbox(principal,{deliveryId})[0];
+    if(delivery)this.messages.acknowledge(principal,delivery.id,{leaseToken:delivery.leaseToken});
+    return !!delivery;
+  }
+  // Settle unread mail this actor sent to local recipients and no longer needs
+  // answered. A delivery being read right now is left for a later pass.
+  withdraw(actor,obsolete) {
+    return this.messages.db.prepare(`SELECT d.id,d.recipient_id,m.body,m.created_at FROM messages m JOIN deliveries d ON d.message_id=m.id
+      WHERE m.author_id=? AND d.state NOT IN ('acknowledged','dead')`).all(this.principal(this.address(actor)).id)
+      .filter(m=>obsolete({text:m.body,at:Date.parse(m.created_at)})&&this.acknowledge({id:m.recipient_id},m.id)).length;
   }
   sent(actor,id) {
     const row=this.db.prepare('SELECT id,state,error FROM message_outbox WHERE id=? AND actor=?').get(id,actor.id);
