@@ -112,7 +112,7 @@ test("only host adapters can import stable external identities; model output can
 test("overseer pings once per episode/attempt, never releases; progress resolves and waiting suppresses", (t) => {
   const f = fixture(t);
   f.report(f.a);
-  f.advance(900001);
+  f.advance(1800001);
   f.o.quiet();
   f.advance(10000);
   f.o.quiet();
@@ -130,7 +130,7 @@ test("overseer pings once per episode/attempt, never releases; progress resolves
   f.o.dispatch();
   assert.equal(f.o.incidents().incidents[0].state, "resolved");
   f.report(f.b, { state: "done" });
-  f.advance(900001);
+  f.advance(1800001);
   f.o.quiet();
   f.advance(10000);
   f.o.quiet();
@@ -142,16 +142,16 @@ test("overseer pings once per episode/attempt, never releases; progress resolves
 });
 test('overseer rechecks progress and expected waits at dispatch, and ignores hidden internal sessions',t=>{
   const f=fixture(t);
-  for(const update of [{detail:'New progress'},{state:'blocked'},{expectedAt:f.now()+5000000}]){
+  for(const update of [{detail:'New progress'},{state:'blocked'},{expectedAt:f.now()+9000000}]){
     f.report(f.a,{state:'working',detail:'Start '+JSON.stringify(update)});
-    f.advance(900001);f.o.quiet();f.advance(10000);f.o.quiet();
+    f.advance(1800001);f.o.quiet();f.advance(10000);f.o.quiet();
     assert.equal(f.o.incidents().incidents.find(i=>i.session_id==='a').state,'open');
     f.report(f.a,update);f.o.dispatch();
     assert.equal(f.s.db.prepare('SELECT count(*) n FROM message_outbox').get().n,0);
     f.o.quiet();
   }
   const internal=f.v.report(f.admin,{key:'native',source:'codex',externalId:'guardian',title:'Internal',state:'working'});
-  f.advance(900001);f.o.quiet();f.advance(10000);f.o.quiet();
+  f.advance(1800001);f.o.quiet();f.advance(10000);f.o.quiet();
   f.v.hideInternal('codex','guardian');f.o.dispatch();
   assert(!f.o.incidents().incidents.some(i=>i.session_id===internal.id));
   assert.equal(f.s.db.prepare('SELECT count(*) n FROM message_outbox').get().n,0);
@@ -199,7 +199,7 @@ test("idle hardware requires sustained fresh samples with the same holder; unkno
 test("snooze, expected waits, owner checks, questions and jobs remain explicit", (t) => {
   const f = fixture(t);
   f.report(f.a, { expectedAt: f.now() + 2000000 });
-  f.advance(900001);
+  f.advance(1800001);
   f.o.quiet();
   f.advance(10000);
   f.o.quiet();
@@ -227,7 +227,7 @@ test("snooze, expected waits, owner checks, questions and jobs remain explicit",
     () => f.v.job(f.b, { key: "other", id: job.id, state: "done" }),
     { code: "NOT_OWNER" },
   );
-  f.advance(900001);
+  f.advance(1800001);
   assert.equal(f.v.jobs().jobs[0].stalled, true);
 });
 test("redactor covers credentials before persistence and model input", () => {
@@ -266,7 +266,7 @@ test("private source stays absent from directory/search on subsequent imports", 
 test("overseer recovers crash after queueing without payload drift or duplicate delivery", (t) => {
   const f = fixture(t);
   f.report(f.a);
-  f.advance(900001);
+  f.advance(1800001);
   f.o.quiet();
   f.advance(10000);
   f.o.quiet();
@@ -313,7 +313,7 @@ test("resource monitor routes a remote holder to its authenticated home address"
     f.s.db.prepare("SELECT envelope FROM message_outbox").get().envelope,
   );
   assert.equal(envelope.to, "remote-host/native-agent");
-  f.advance(900001);
+  f.advance(1800001);
   f.o.quiet();
   assert.equal(
     f.s.db
@@ -395,7 +395,7 @@ test('a session silent past the observer lookback leaves the board, and its next
 });
 
 test('native binding resolves existing duplicate incidents and preserves stable incident timestamps',t=>{
-  const f=fixture(t);f.report(f.a);f.advance(900001);f.o.quiet();f.advance(10000);f.o.quiet();
+  const f=fixture(t);f.report(f.a);f.advance(1800001);f.o.quiet();f.advance(10000);f.o.quiet();
   const opened=f.o.incidents().incidents[0];assert.equal(opened.state,'open');
   f.advance(10000);f.o.quiet();assert.equal(f.o.incidents().incidents[0].updated_at,opened.updated_at);
   f.s.db.prepare('INSERT INTO session_bindings VALUES(?,?,?)').run('codex','native-a','a');
@@ -502,7 +502,7 @@ test('an older source timestamp never moves progress backwards',t=>{
 });
 test('an unread check-in is withdrawn once its incident is over, and other mail is left alone',async t=>{
   const f=fixture(t),texts=()=>f.c.inbox(f.a).messages.map(m=>m.text);
-  const checkIn=async()=>{f.advance(900001);f.o.quiet();f.advance(10000);f.o.quiet();f.o.dispatch();await f.c.flush();};
+  const checkIn=async()=>{f.advance(1800001);f.o.quiet();f.advance(10000);f.o.quiet();f.o.dispatch();await f.c.flush();};
   f.report(f.a);await checkIn();
   f.c.send(f.b,{key:'peer',to:f.c.address(f.a),text:`Accord check-in: from a peer. Incident ${f.o.incidents().incidents[0].id}.`});
   f.c.send(f.o.actor,{key:'notice',to:f.c.address(f.a),text:'Your window is running.',kind:'notification'});await f.c.flush();
@@ -511,7 +511,8 @@ test('an unread check-in is withdrawn once its incident is over, and other mail 
   // The incident resolves: only the overseer's own check-in goes.
   f.report(f.a,{detail:'New progress'});f.o.quiet();f.o.withdraw();
   assert.deepEqual(texts().map(x=>x.slice(0,24)).sort(),['Accord check-in: from a p','Your window is running.'].map(x=>x.slice(0,24)).sort());
-  // A later episode reopens the same incident; the check-in it sends stays, an earlier one goes.
+  // A later episode, past the cooldown, reopens the same incident; the check-in it sends stays, an earlier one goes.
+  f.advance(14400000);f.report(f.a,{detail:'More progress'});f.o.quiet();
   await checkIn();f.o.withdraw();assert.equal(texts().length,3);
   f.s.db.prepare("UPDATE overseer_incidents SET opened_at=?").run(Date.now()+60000);
   f.o.withdraw();assert.equal(texts().length,2);

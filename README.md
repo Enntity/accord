@@ -29,7 +29,7 @@ You need Node.js 22.16 or newer. macOS and Linux support automatic service setup
 On Windows, run `accord up` under your own supervisor after installation.
 
 ```sh
-npm install -g https://github.com/Enntity/accord/releases/download/v0.10.1/enntity-accord-0.10.1.tgz
+npm install -g https://github.com/Enntity/accord/releases/download/v0.12.0/enntity-accord-0.12.0.tgz
 accord install
 ```
 

@@ -183,7 +183,8 @@ test("an owner-reported exit retires the observation and its bound actor; a non-
 test("retirement resolves the open quiet-work incident and the subject gets no new check-in", (t) => {
   const f = fixture(t),
     obs = f.observed("claude", "quiet-1");
-  f.advance(20 * 60000);
+  f.v.bind(f.admin, { key: "joined", source: "claude", externalId: "quiet-1", actor: f.enroll() }); // A joined session reads its mail.
+  f.advance(40 * 60000);
   f.o.quiet();
   f.o.quiet(); // a second sample with the same fingerprint opens the incident
   const incident = f.s.db.prepare("SELECT * FROM overseer_incidents WHERE state='open'").get();
