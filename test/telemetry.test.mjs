@@ -66,7 +66,11 @@ test('AMD DRM fixtures keep VRAM and GTT distinct and convert sensor units',asyn
   const s=await f.collectors.snapshot(),g=s.gpu.devices[0];assert.equal(g.utilization,37);assert.equal(g.memoryUsedMb,1);assert.equal(g.sharedMemoryUsedMb,3);assert.equal(g.temperatureC,55);assert.equal(g.powerDrawW,25);
 });
 test('Tessera conversion uses its field names, fractions, GiB and hides stale samples',()=>{
-  const s={host:sample,stale:false},v=tesseraVitals(s);assert.equal(v.cpu,.5);assert.equal(v.memory,.25);assert.equal(v.memoryTotalGB,16);assert.equal(v.temperature,60);assert.equal(v.hottestSensor,65);assert.equal(v.gpuPowerW,40);assert.equal(v.load,1);
+  const s={host:sample,stale:false},v=tesseraVitals(s);assert.equal(v.cpu,.5);assert.equal(v.memory,.25);assert.equal(v.memoryTotalGB,16);assert.equal(v.gpuMemory,null);assert.equal(v.gpuMemoryTotalGB,null);assert.equal(v.temperature,60);assert.equal(v.hottestSensor,65);assert.equal(v.gpuPowerW,40);assert.equal(v.load,1);
+  const split=tesseraVitals({host:{...sample,gpu:{...sample.gpu,memoryUsedMb:77562,memoryTotalMb:98304}},stale:false});
+  assert.equal(split.gpuMemoryTotalGB,96);assert(Math.abs(split.gpuMemory-77562/98304)<1e-9);
+  const apu=tesseraVitals({host:{...sample,gpu:{...sample.gpu,memoryUsedMb:3055,memoryTotalMb:3072,devices:[{name:'AMD 0x1681',memoryModel:'driver-reported-vram-and-gtt'}]}},stale:false});
+  assert.equal(apu.gpuMemory,null);assert.equal(apu.gpuMemoryTotalGB,null);assert.equal(apu.memory,.25);
   assert.equal(tesseraVitals({...s,stale:true}),null);
 });
 test('external probes kill a hung child within their deadline',async()=>{
