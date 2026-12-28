@@ -176,9 +176,12 @@ export async function serveMcp(profile,input=process.stdin,output=process.stdout
   const adapterFor=message=>{
     if(process.env.ACCORD_SESSION_FILE)return defaultAdapter();
     const meta=message.params?._meta,context=meta?.['com.zcode/request-context'];
+    const conversation=meta?.['antigravity.google/conversation_id'],root=meta?.['antigravity.google/root_conversation_id'];
     const identity=clientName==='zcode'&&context?.session_id?{source:'zcode',id:context.session_id}
       :(clientName?.startsWith('codex')||meta?.['x-codex-turn-metadata']!==undefined)&&(meta?.threadId??meta?.sessionId)
-        ?{source:'codex',id:meta.threadId??meta.sessionId}:null;
+        ?{source:'codex',id:meta.threadId??meta.sessionId}
+      :clientName?.startsWith('antigravity')&&conversation
+        ?{source:'antigravity',id:conversation,nested:Boolean(root)&&root!==conversation}:null;
     if(!identity)return defaultAdapter();
     requireThat(typeof identity.id==='string'&&identity.id.length<=200,'INVALID_INPUT','Invalid native session identity',400);
     const key=nativeEnrollmentKey(identity);

@@ -20,8 +20,8 @@ Bounded reservation windows need no heartbeat and never survive revocation.
 Short heartbeat leases are for supervised launchers that renew automatically.
 
 When any Accord response includes `inboxPending`, check `accord_inbox` before
-continuing dependent work. Empty inboxes add no notice. Installed Claude/Codex
-context hooks can deliver a few messages automatically at tool/turn boundaries.
+continuing dependent work. Empty inboxes add no notice. Installed Claude, Codex
+and Antigravity context hooks can deliver a few messages automatically at tool/turn boundaries.
 Read injected messages directly; fetch the inbox only for missing/truncated text.
 After replying or handling a message, use `accord_read` with its delivery ID.
 Presentation never acknowledges a message for you. Hooks remain subject to client

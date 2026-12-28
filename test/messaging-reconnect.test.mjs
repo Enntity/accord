@@ -18,7 +18,8 @@ async function bridge(t,profile,env={},clientName=env.CODEX_THREAD_ID?'codex-env
   async function rpc(method,params){const id=++sequence;child.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n');await eventually(()=>replies.has(id));return replies.get(id).result;}
   await rpc('initialize',{protocolVersion:'2025-06-18',clientInfo:{name:clientName,version:'test'}});
   return {child,async call(name,args={},session='native-one'){
-    const r=await rpc('tools/call',{name,arguments:args,_meta:clientName==='zcode'?{'com.zcode/request-context':{session_id:session}}:clientName==='codex'?{threadId:session,'x-codex-turn-metadata':'{}'}:{}});
+    const r=await rpc('tools/call',{name,arguments:args,_meta:clientName==='zcode'?{'com.zcode/request-context':{session_id:session}}:clientName==='codex'?{threadId:session,'x-codex-turn-metadata':'{}'}
+      :clientName==='antigravity-client'?{'antigravity.google/conversation_id':session,'antigravity.google/root_conversation_id':'native-one'}:{}});
     assert(!r.isError,JSON.stringify(r));return JSON.parse(r.content[0].text);
   },async close(){child.stdin.end();await eventually(()=>child.exitCode!==null);assert.equal(child.exitCode,0);}};
 }
@@ -56,6 +57,22 @@ test('ZCode reconnect and multiplexing preserve separate native mailboxes and ac
     assert.equal(db.prepare("SELECT count(*) n FROM session_bindings WHERE external_id='parent-thread-must-not-bind'").get().n,0);
     assert.equal(db.prepare("SELECT actor FROM session_bindings WHERE source='zcode' AND external_id='native-one'").get().actor,first.address.split('/')[1]);
   }finally{db.close();}// Windows cannot delete a database that is still open.
+});
+
+test('Antigravity conversations sharing one bridge stay separate, and a subagent never takes the tile',async t=>{
+  const h=await harness();t.after(()=>h.close());const {profile}=install({home:join(h.data,'home'),data:h.data});
+  const shared=await bridge(t,profile,{TESSERA_TILE_ID:'tile-agy',TESSERA_TILE_AGENT:'agy'},'antigravity-client');
+  const root=await shared.call('accord_bootstrap',{label:'Root',activity:'review'});
+  const child=await shared.call('accord_bootstrap',{label:'Subagent',activity:'search'},'child-one');
+  assert.notEqual(root.address,child.address);
+  await shared.close();
+  assert.equal((await (await bridge(t,profile,{},'antigravity-client')).call('accord_bootstrap')).address,root.address);
+  const db=new DatabaseSync(join(h.data,'coordinator.sqlite'),{readOnly:true}),id=r=>r.address.split('/')[1];
+  try{
+    assert.equal(db.prepare("SELECT actor FROM session_bindings WHERE source='antigravity' AND external_id='native-one'").get().actor,id(root));
+    const role=db.prepare('SELECT role FROM agent_tiles WHERE actor=?');
+    assert.equal(role.get(id(root)).role,'agent');assert.equal(role.get(id(child)).role,'nested');
+  }finally{db.close();}
 });
 
 test('Codex environment identity survives bridge crash and cannot resurrect an explicitly closed session',async t=>{

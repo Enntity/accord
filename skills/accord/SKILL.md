@@ -19,7 +19,7 @@ no arguments, bootstrap then `accord_announce`.
   Extend for more time; release when done.
   `leaseMs` only with a renewer. Unavailable means unknown, never free.
   Label reserved containers `io.enntity.owner`/`io.enntity.job`.
-- Waiting: end your turn; don't poll. Claude Code wakes for mail and grants; on Codex
+- Waiting: end your turn; don't poll. Claude Code wakes for mail and grants; elsewhere
   first `accord_announce` with `state: waiting`. A grant is a hint: confirm
   with `accord_reservation`.
 - To check back later, schedule rather than poll: `accord_schedule` sends you a
