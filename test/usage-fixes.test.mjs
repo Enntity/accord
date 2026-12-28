@@ -171,7 +171,7 @@ test('the macOS service keeps its output, and an install without a log is still 
   const {servicePlan,installService}=await import('../src/service.mjs'),{mkdirSync,writeFileSync}=await import('node:fs'),{dirname}=await import('node:path');
   const home=mkdtempSync(join(tmpdir(),'accord-log-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const data=join(home,'data & more'),plan=servicePlan({platform:'darwin',data,home});
-  assert.equal(plan.content.match(/<key>Standard(Out|Error)Path<\/key><string>[^<]*data &amp; more\/service\.log<\/string>/g).length,2);
+  assert.equal(plan.content.match(/<key>Standard(Out|Error)Path<\/key><string>[^<]*data &amp; more[\\/]service\.log<\/string>/g).length,2);
   mkdirSync(dirname(plan.path),{recursive:true});
   writeFileSync(plan.path,servicePlan({platform:'darwin',data,home,node:'/old/node',cli:'/old/src/cli.mjs',log:false}).content);
   assert.equal(installService({platform:'darwin',data,home}).replaced,true);
