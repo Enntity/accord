@@ -19,6 +19,8 @@ export class Attention {
     return `${source}-${externalId}`;
   }
   owner({source,externalId}){const b=this.db.prepare('SELECT actor FROM session_bindings WHERE source=? AND external_id=?').get(source,externalId);return b?{id:b.actor}:null;}
+  // Whether a wake hook has waited for one of this session's conversations since the host started.
+  hasWakeHook(actor){return this.db.prepare("SELECT external_id FROM session_bindings WHERE actor=? AND source='claude'").all(actor.id).some(b=>this.owners.has(`claude-${b.external_id}`));}
   memory(key){const m=this.shown.get(key)??new Map();this.shown.delete(key);this.shown.set(key,m);keep(this.shown,2000);return m;}
   mark(key,ids){const m=this.memory(key);for(const id of ids)m.set(id,true);keep(m,500);}
   unseen(key,owner){const m=this.memory(key);return this.collaboration.newest(owner).filter(x=>!m.has(x.deliveryId));}
