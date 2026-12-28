@@ -204,7 +204,7 @@ function run(args,input,env={},command=sh){
     p.once('exit',code=>resolve({code,out,err}));
   });
 }
-const shell=(mode,f,node=process.execPath)=>[mode,'--accord-context-hook','--source','claude','--profile',f.profile,'--data',f.h.data,'--node',node];
+const shell=(mode,f,node=process.execPath,source='claude')=>[mode,'--accord-context-hook','--source',source,'--profile',f.profile,'--data',f.h.data,'--node',node];
 // Stand in for the service at the address every hook reaches it on.
 async function replaceService(t,f,handler){
   const {createServer}=await import('node:http'),bad=createServer(handler),socket=join(f.h.data,'accord.sock');
@@ -212,7 +212,7 @@ async function replaceService(t,f,handler){
   await new Promise(r=>posix?bad.listen(socket,r):bad.listen(0,'127.0.0.1',r));t.after(()=>bad.close());
   writeFileSync(join(f.h.data,'endpoints.json'),JSON.stringify(posix?{coordinator:f.h.url,local:`unix:${socket}`}:{coordinator:`http://127.0.0.1:${bad.address().port}`}));
 }
-const inNode=(mode,f)=>[mode,'--accord-context-hook','--source','claude','--profile',f.profile,'--data',f.h.data];
+const inNode=(mode,f,_,source='claude')=>[mode,'--accord-context-hook','--source',source,'--profile',f.profile,'--data',f.h.data];
 const payload=(extra={})=>JSON.stringify({session_id:'native-one',hook_event_name:'PostToolUse',...extra});
 // The same wake and hold behavior from either entry; a host with no POSIX shell has only Node.
 const waiters=[...(posix?[['shell',shell,sh]]:[]),['Node',inNode,node]];
@@ -282,6 +282,36 @@ for(const [name,args,command] of waiters){
     assert.equal(result.out.trim(),'{}');assert.equal(result.code,0);
   });
 }
+
+// Antigravity sends its own field names, with the conversation ahead of the user's text.
+const agy=(extra={})=>JSON.stringify({artifactDirectoryPath:'/brain',conversationId:'agy-one',cwd:'/work',hookEventName:'PreInvocation',invocationNum:2,lastUserInput:'"conversationId":"other"',...extra});
+const bindAgy=f=>f.h.client('admin').collaborate('context-inbox',{source:'antigravity',externalId:'agy-one',actor:f.address.split('/')[1]});
+const injected=out=>JSON.parse(JSON.parse(out).injectSteps[0].systemMessage.systemMessage.split('\n')[1]).map(m=>m.text);
+
+posixTest('Antigravity sees waiting mail before its next model call, once, in its own output shape',async t=>{
+  const f=await fixture(t),fast=input=>run(shell('fast',f,process.execPath,'antigravity'),input);await bindAgy(f);
+  const trap=join(f.h.data,'trap');writeFileSync(trap,'#!/bin/sh\necho started > "$0.ran"\n');chmodSync(trap,0o700);
+  assert.equal((await run(shell('fast',f,trap,'antigravity'),agy())).out.trim(),'{}');
+  assert.equal(existsSync(trap+'.ran'),false,'no mail costs no Node start');
+  await f.send('for antigravity');await eventually(()=>existsSync(join(f.h.data,'attention','antigravity-agy-one')));
+  assert.deepEqual(injected((await fast(agy())).out),['for antigravity']);
+  assert.equal((await fast(agy())).out.trim(),'{}');
+});
+
+posixTest('a new Antigravity turn ends a declared wait',async t=>{
+  const f=await fixture(t);await bindAgy(f);await f.a.announce({label:'Sleeper',activity:'waiting',state:'waiting'});
+  await run(shell('fast',f,process.execPath,'antigravity'),agy({invocationNum:0}));
+  assert.equal((await f.a.collaborate('sessions',{query:'Sleeper'})).sessions[0].state,'working');
+});
+
+for(const [name,args,command] of waiters)test(`the ${name} hold hook continues a waiting Antigravity turn, but never one the user stopped`,async t=>{
+  const f=await fixture(t),stopped=reason=>agy({hookEventName:'Stop',lastUserInput:'z'.repeat(6000),terminationReason:reason});await bindAgy(f);
+  await f.a.announce({label:'Sleeper',activity:'waiting',state:'waiting'});
+  const hold=reason=>run(args('hold',f,process.execPath,'antigravity'),stopped(reason),{},command);
+  const started=performance.now();assert.equal((await hold('USER_CANCELED')).out.trim(),'{}');assert.ok(performance.now()-started<2000);
+  const hook=hold('NO_TOOL_CALL');await delay(300);await f.send('done');
+  const output=JSON.parse((await hook).out);assert.equal(output.decision,'continue');assert.match(output.reason,/accord_inbox/);
+});
 
 test('the Node waiter backs off from an error reply and never sends its token off the loopback',async t=>{
   let hits=0;const f=await fixture(t);

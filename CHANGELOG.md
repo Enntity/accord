@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 — 2026-12-28
+
+- Antigravity is a supported client. `accord install` adds one plugin that its app and `agy`
+  both load: the MCP server, startup instructions, the skill, and hooks that show waiting mail
+  before the next model call and hold a turn that announced it is waiting. The app's single MCP
+  process serves every conversation; each one now gets its own address.
+
 ## 0.10.1 — 2026-12-27
 
 - Long transcripts no longer raise false check-ins. When the latest part of a

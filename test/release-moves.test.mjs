@@ -72,9 +72,10 @@ function movedFrom(home,files){
   for(const path of Object.keys(manifest))if(existsSync(path))manifest[path]=hash(readFileSync(path,'utf8'));
   writeFileSync(manifestPath,JSON.stringify(manifest));
 }
-const agents=['opencode','grok','omp','hermes','zcode','dsh'];
+const agents=['opencode','grok','omp','hermes','zcode','dsh','antigravity'];
 const registrations=['.claude.json','.codex/config.toml','.claude/settings.json','.codex/hooks.json','.local/bin/accord','.config/accord/login-notice.sh',
-  '.config/opencode/opencode.json','.grok/config.toml','.omp/agent/mcp.json','.hermes/config.yaml','.enntity-zcode/cli/config.json','.dsh/cordis.patch.yml'];
+  '.config/opencode/opencode.json','.grok/config.toml','.omp/agent/mcp.json','.hermes/config.yaml','.enntity-zcode/cli/config.json','.dsh/cordis.patch.yml',
+  '.gemini/config/plugins/accord/mcp_config.json','.gemini/config/plugins/accord/hooks.json'];
 
 test('an install from another folder or Node upgrades every earlier Accord registration in place',t=>{
   const {home,data}=scratch(t);

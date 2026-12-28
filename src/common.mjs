@@ -167,3 +167,5 @@ export function loopbackUrl(value) {
     'BAD_ENDPOINT', 'Use a loopback HTTP origin; remote hosts require an authenticated SSH tunnel', 400);
   return url.origin;
 }
+// Agents whose harness runs Accord's hooks with the exact native conversation ID.
+export const hookSources=['codex','claude','antigravity'];

@@ -9,7 +9,7 @@ import { install } from '../src/installer.mjs';
 import { detectClients } from '../src/client-install.mjs';
 
 const put=(path,text)=>{mkdirSync(dirname(path),{recursive:true});writeFileSync(path,text);};
-const all=['opencode','grok','omp','hermes','zcode','dsh'];
+const all=['opencode','grok','omp','hermes','zcode','dsh','antigravity'];
 async function homes(t){
   const h=await harness(),home=mkdtempSync(join(tmpdir(),'accord-clients-'));
   t.after(async()=>{await h.close();rmSync(home,{recursive:true,force:true});});
@@ -23,6 +23,7 @@ function present(home){
   put(join(home,'.hermes/SOUL.md'),'Keep this persona.\n');
   put(join(home,'.enntity-zcode/cli/config.json'),'{"mcp":{"servers":{"mine":{"type":"stdio","command":"keep"}}},"theme":"keep"}\n');
   put(join(home,'.dsh/profiles/web/cordis.patch.yml'),'- id: keep\n');
+  put(join(home,'.gemini/config/mcp_config.json'),'{"mcpServers":{"mine":{"command":"keep"}}}\n');
 }
 
 test('only agents present on this machine are selected',async t=>{
@@ -48,10 +49,21 @@ test('every agent gets Accord in its own config and keeps everything else',async
   const zcode=JSON.parse(read('.enntity-zcode/cli/config.json'));
   assert.equal(zcode.theme,'keep');assert.equal(zcode.mcp.servers.mine.command,'keep');assert.equal(zcode.mcp.servers.accord.type,'stdio');
   assert.match(read('.dsh/cordis.patch.yml'),/- insert:\n    - id: mcp-accord\n      name: '@deepseek-ai\/dsh-mcp-client'\n      config:\n        serverName: accord\n        transport: stdio\n/);
-  for(const path of ['.config/opencode/AGENTS.md','.grok/rules/accord.md','.omp/agent/AGENTS.md','.hermes/SOUL.md','.enntity-zcode/AGENTS.md','.dsh/AGENTS.md'])assert.match(read(path),/accord_bootstrap/,path);
+  for(const path of ['.config/opencode/AGENTS.md','.grok/rules/accord.md','.omp/agent/AGENTS.md','.hermes/SOUL.md','.enntity-zcode/AGENTS.md','.dsh/AGENTS.md','.gemini/config/plugins/accord/rules/AGENTS.md'])assert.match(read(path),/accord_bootstrap/,path);
   assert.match(read('.hermes/SOUL.md'),/^Keep this persona\.\n/);
-  for(const path of ['.grok/skills/accord/SKILL.md','.hermes/skills/coordination/accord/SKILL.md','.agents/skills/accord/SKILL.md'])assert.ok(existsSync(join(home,path)),path);
+  for(const path of ['.grok/skills/accord/SKILL.md','.hermes/skills/coordination/accord/SKILL.md','.gemini/config/plugins/accord/skills/accord/SKILL.md','.agents/skills/accord/SKILL.md'])assert.ok(existsSync(join(home,path)),path);
   assert.ok(run({clients:all}).steps.every(s=>s.action==='unchanged'),'a repeat changes nothing');
+});
+
+test('Antigravity gets one self-contained plugin and its own files stay untouched',async t=>{
+  const {home,run,read}=await homes(t);present(home);const mine=read('.gemini/config/mcp_config.json');
+  run({clients:['antigravity']});
+  const plugin=name=>JSON.parse(read('.gemini/config/plugins/accord',name));
+  assert.equal(plugin('plugin.json').name,'accord');
+  assert.deepEqual(plugin('mcp_config.json').mcpServers.accord.args.slice(-3),['mcp','--profile',join(home,'.config/accord/connection.json')]);
+  const {accord}=plugin('hooks.json');assert.deepEqual(Object.keys(accord),['PreInvocation','Stop']);
+  for(const [hook] of Object.values(accord))assert.match(hook.command,/ --accord-context-hook --source antigravity /);
+  assert.equal(read('.gemini/config/mcp_config.json'),mine);
 });
 
 test('YAML agents keep their existing servers and indentation',async t=>{
