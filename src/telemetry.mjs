@@ -49,8 +49,13 @@ export function createTelemetry({authority,hostName,collectors=createCollectors(
 export function tesseraVitals(sample){
   const h=sample.host;if(!h||sample.stale)return null;
   const fraction=n=>Number.isFinite(n)?n/100:null;
+  const gpuDevices=Array.isArray(h.gpu?.devices)?h.gpu.devices:[];
+  const sharedGpuMemory=gpuDevices.length>0&&gpuDevices.every(d=>d?.memoryModel==='unified'||d?.memoryModel==='driver-reported-vram-and-gtt');
+  const gpuTotalMb=!sharedGpuMemory&&Number.isFinite(h.gpu?.memoryTotalMb)&&h.gpu.memoryTotalMb>0?h.gpu.memoryTotalMb:null;
+  const gpuMemory=gpuTotalMb!==null&&Number.isFinite(h.gpu?.memoryUsedMb)?Math.min(1,Math.max(0,h.gpu.memoryUsedMb/gpuTotalMb)):null;
   return {cpu:fraction(h.cpu?.utilization),gpu:fraction(h.gpu?.utilization),
     memory:fraction(h.memory?.pressureUtilization),memoryTotalGB:Number.isFinite(h.memory?.totalBytes)?h.memory.totalBytes/2**30:null,
+    gpuMemory,gpuMemoryTotalGB:gpuTotalMb!==null?gpuTotalMb/1024:null,
     temperature:h.gpu?.temperatureC??h.thermal?.hottestC??null,hottestSensor:h.thermal?.hottestC??null,
     gpuName:h.gpu?.devices?.map(d=>d.name).join(', ')||null,gpuPowerW:h.gpu?.powerDrawW??null,
     load:h.cpu?.loadAverage?.[0]??null,cores:h.cpu?.logicalCpus??null};

@@ -34,6 +34,13 @@ Service
 - `session.observed` is recorded only when state or privacy changes, and kept 14 days.
 - The macOS service keeps a log, including which child process exited and why.
 
+Machine telemetry
+- A GPU driver that hangs no longer holds up CPU and memory readings, and never has more than
+  one stuck probe of a kind.
+- `ACCORD_WINDOWS_GPU=1` reads Windows GPU counters, including from WSL, when `nvidia-smi`
+  fails or stalls. See [Windows GPU counters](docs/WINDOWS-GPU.md).
+- The board shows VRAM for a GPU with memory of its own.
+
 ## 0.11.0 — 2026-12-28
 
 - Antigravity is a supported client. `accord install` adds one plugin that its app and `agy`
