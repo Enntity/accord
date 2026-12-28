@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { readHostMemory } from '../vendor/lloom/host-memory.mjs';
 import { performance } from 'node:perf_hooks';
+import { boundedProbe } from './bounded-probe.mjs';
 import { createCollectors } from './telemetry-collectors.mjs';
 
 // Read-through, memory-only caches. No timers run while idle; a hung collector
@@ -30,7 +31,16 @@ export function createTelemetry({authority,hostName,collectors=createCollectors(
     return read;
   }
   const host=cache(collectors.snapshot,'host',liveTtlMs);
-  const telemetry=workloads?async()=>({...await host(),workloads:await Promise.resolve(workloads()).catch(()=>({gpu:'unavailable',docker:'unavailable',reason:'collector-failed',containers:[],processes:[]}))}):host;
+  // Workload enrichment must never extend the host deadline or stack readers
+  // on a driver wait. Preserve fresh host metrics when enrichment is missing.
+  const readWorkloads=boundedProbe(workloads,Math.min(timeoutMs,1500));
+  async function telemetry(){
+    if(!workloads)return host();
+    const [reading,detail]=await Promise.all([host(),readWorkloads().catch(error=>({
+      gpu:'unavailable',docker:'unavailable',reason:error?.killed?'collector-timeout':'collector-failed',containers:[],processes:[]
+    }))]);
+    return {...reading,workloads:detail};
+  }
   return {telemetry,metadata:cache(collectors.metadata,'machine',metadataTtlMs),memory:cache(()=>readHostMemory({strict:true}),'memory',100)};
 }
 
