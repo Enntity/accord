@@ -51,7 +51,7 @@ export function containerOf(cgroup){
 // migration is needed. Senders re-report every minute; a restart just means a
 // few seconds without observations.
 const STATES=['running','starting','stopping','stopped','suspended','failed','unknown'];
-export function createWorkloads({platform=process.platform,run=probe,files=fs,now=Date.now,cacheMs=10000,processTimeoutMs=1100}={}){
+export function createWorkloads({platform=process.platform,run=probe,files=fs,now=Date.now,cacheMs=10000,processTimeoutMs=1100,sampleTimeoutMs=1400}={}){
   const reports=new Map();
   function report(actor,args={}){
     requireThat(actor?.role==='admin','FORBIDDEN','Operator required',403);
@@ -117,8 +117,10 @@ export function createWorkloads({platform=process.platform,run=probe,files=fs,no
     if(!flight)flight=collect().then(value=>{cached={at:now(),value};return value;},()=>(cached??{value:{sampledAt:now(),gpu:'unavailable',docker:'unavailable',reason:'collect-failed',containers:[],processes:[]}}).value).finally(()=>{flight=null;});
     return flight;
   }
+  // Reports are already in memory: a slow scan must not hide them. Its result serves a later read.
+  const scan=boundedProbe(sample,sampleTimeoutMs);
   async function read(){
-    const s=await sample();
+    const s=await scan().catch(()=>({sampledAt:now(),gpu:'unavailable',docker:'unavailable',reason:'collector-timeout',containers:[],processes:[]}));
     return {...s,reports:activeReports().map(r=>({source:r.source,reportedAt:r.reportedAt,expiresAt:r.expiresAt,items:r.items}))};
   }
   return {collect,sample,read,report,activeReports};

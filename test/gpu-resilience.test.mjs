@@ -45,6 +45,23 @@ test('hung compute process query preserves Docker and does not spawn more querie
   }
   assert.equal(calls,1);
 });
+test('a slow container scan never hides reported runtimes, and its result serves the next read',async()=>{
+  const docker=Promise.withResolvers();let scans=0;
+  const w=createWorkloads({platform:'linux',sampleTimeoutMs:10,run:async cmd=>{
+    if(cmd!=='docker')return {stdout:''};
+    scans++;return docker.promise;
+  }});
+  w.report({role:'admin'},{source:'manager',ttlMs:60000,items:[{id:'model',state:'suspended'}]});
+  const svc=createTelemetry({collectors:createCollectors({...fixture,windows:null,run:async()=>({stdout:''})}),timeoutMs:60,workloads:()=>w.read()});
+  for(let i=0;i<2;i++){
+    const {workloads}=await svc.telemetry();
+    assert.equal(workloads.docker,'unavailable');assert.equal(workloads.reason,'collector-timeout');
+    assert.equal(workloads.reports[0].items[0].id,'model');
+  }
+  assert.equal(scans,1);
+  docker.resolve({stdout:''});await new Promise(resolve=>setImmediate(resolve));
+  assert.equal((await svc.telemetry()).workloads.docker,'available');assert.equal(scans,1);
+});
 test('NVIDIA is primary, Windows covers failures, and the next healthy poll switches back',async()=>{
   let state='ok',calls=0;
   const windows=async()=>{calls++;return parseCounters(JSON.stringify(row));};
