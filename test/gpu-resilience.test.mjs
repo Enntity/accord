@@ -121,3 +121,13 @@ test('standby counters overlap a slow driver but only replace a failed reading',
   }});
   assert.equal((await slow.snapshot()).gpu.backend,'nvidia-smi');
 });
+test('a slow container or GPU probe never hides what providers reported',async()=>{
+  const docker=Promise.withResolvers();
+  const workloads=createWorkloads({platform:'linux',files,sampleTimeoutMs:20,run:async cmd=>cmd==='docker'?docker.promise:{stdout:''}});
+  workloads.report({role:'admin'},{source:'lloom',items:[{id:'model',state:'running'}]});
+  const slow=await workloads.read();
+  assert.equal(slow.reason,'collector-timeout');assert.deepEqual(slow.reports.map(r=>r.items[0].id),['model']);
+  docker.resolve({stdout:''});await new Promise(resolve=>setImmediate(resolve));
+  const recovered=await workloads.read();
+  assert.equal(recovered.docker,'available');assert.equal(recovered.reports.length,1);
+});
